@@ -1,0 +1,169 @@
+name: Build XG-040G-MD M2 Firmware (attr5=160B, r32 baseline)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-040md-m2-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build nokia_xg-040g-md-ubi (M2 ME332 Attr5 160B / 10 rows)
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: AN7581
+            artifact: 040md-m2
+            subtarget: an7581
+            devices: >-
+              nokia_xg-040g-md-ubi
+
+    steps:      - name: Free disk space on runner
+        run: |
+          df -h
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/lib/android \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/powershell \
+            /usr/local/share/chromium
+          sudo docker image prune --all --force || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies (OpenWrt + Clang/LLVM + BTF)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential clang llvm lld dwarves flex bison g++ gawk gettext git \
+            libncurses-dev libssl-dev libelf-dev libdw-dev libzstd-dev zlib1g-dev \
+            python3-dev python3-setuptools python3-pyelftools swig rsync unzip \
+            wget curl file time xsltproc zstd xz-utils cmake ninja-build pkg-config \
+            cpio bc kmod libgnutls28-dev uuid-dev
+          clang --version
+          pahole --version || true
+
+      - name: Update, patch, and install feeds
+        run: |
+          ./scripts/feeds update -a
+          python3 scripts/patch-feeds.py --strict
+          ./scripts/feeds update -i
+          ./scripts/feeds install -a
+          # Prevent rust/host bootstrap panic when CI=true on GitHub Actions
+          if [ -f feeds/packages/lang/rust/Makefile ]; then
+            sed -i 's/download-ci-llvm=true/download-ci-llvm=if-unchanged/g' feeds/packages/lang/rust/Makefile
+          fi
+
+      - name: Configure multi-profile target (Linux 7.4)
+        run: |
+          if [ "${{ matrix.subtarget }}" = "an7581" ]; then
+            # Skip U-Boot ARTIFACTS on AN7581 UBI .itb builds
+            sed -i '/^[[:space:]]*ARTIFACT\//d; /^[[:space:]]*ARTIFACTS[[:space:]]*:=/d' \
+              "target/linux/airoha/image/an7581.mk"
+          else
+            # On AN7583, skip Nokia preloader/bl31-uboot artifacts while keeping VSOL tcboot.bin/tclinux.bin
+            sed -i '/preloader\.bin\|bl31-uboot\.fip/d' \
+              "target/linux/airoha/image/an7583.mk"
+          fi
+
+          # Lean per-device exclusions for VSOL V2902A-S (32 MiB tclinux flash partition, no USB)
+          VSOL_LEAN_PKGS="-dae -dae-geoip -dae-geosite -honk -luci-app-dae -luci-app-honk -luci-lib-daeuniverse -luci-i18n-daeuniverse-zh-cn -v2ray-geoip -v2ray-geosite -tailscale -samba4-server -luci-app-samba4 -luci-i18n-samba4-zh-cn -wsdd2 -luci-app-hd-idle -luci-i18n-hd-idle-zh-cn -kmod-usb3 -kmod-usb-storage -kmod-usb-storage-uas -kmod-usb-storage-extras -usbutils -kmod-fs-ntfs3 -kmod-fs-exfat -kmod-fs-vfat -kmod-fs-ext4 -e2fsprogs"
+
+          # Generate multi-profile .config with isolated per-device rootfs
+          {
+            echo "CONFIG_TARGET_airoha=y"
+            echo "CONFIG_TARGET_airoha_${{ matrix.subtarget }}=y"
+            echo "CONFIG_TARGET_MULTI_PROFILE=y"
+            echo "CONFIG_TARGET_PER_DEVICE_ROOTFS=y"
+            echo "CONFIG_TARGET_ROOTFS_INITRAMFS=y"
+            echo "CONFIG_TARGET_ROOTFS_SQUASHFS=y"
+            for dev in ${{ matrix.devices }}; do
+              echo "CONFIG_TARGET_DEVICE_airoha_${{ matrix.subtarget }}_DEVICE_${dev}=y"
+              if [ "$dev" = "vsol_v2902a-s" ]; then
+                echo "CONFIG_TARGET_DEVICE_PACKAGES_airoha_${{ matrix.subtarget }}_DEVICE_${dev}=\"${VSOL_LEAN_PKGS}\""
+              else
+                echo "CONFIG_TARGET_DEVICE_PACKAGES_airoha_${{ matrix.subtarget }}_DEVICE_${dev}=\"\""
+              fi
+            done
+            cat configs/common.config
+          } > .config
+
+          make defconfig
+          if [ "${{ matrix.subtarget }}" = "an7581" ]; then
+            # Disable u-boot-* & TFA packages on AN7581 while keeping uboot-envtools intact
+            sed -i -E 's/^(CONFIG_PACKAGE_(u-boot-|uboot-airoha|arm-trusted-firmware|trusted-firmware-a)[^=]*)=.*/# \1 is not set/' .config
+          else
+            # Keep u-boot-an7583_vsol + TFA bl2/bl31 for VSOL V2902A-S; skip Nokia/RFB U-Boot
+            sed -i -E 's/^(CONFIG_PACKAGE_u-boot-an7583_(nokia_xg-040g-mf|rfb))=.*/# \1 is not set/' .config
+          fi
+          make defconfig
+
+          # Hard assertions before spending build time
+          assert_cfg() { grep -q "^$1$" .config || { echo "MISSING CONFIG: $1"; grep "${1%%=*}" .config || true; exit 1; }; }
+          assert_cfg 'CONFIG_LINUX_7_4=y'
+          assert_cfg 'CONFIG_TARGET_MULTI_PROFILE=y'
+          assert_cfg 'CONFIG_TARGET_PER_DEVICE_ROOTFS=y'
+          assert_cfg 'CONFIG_PACKAGE_dae=y'
+          assert_cfg 'CONFIG_PACKAGE_honk=y'
+          assert_cfg 'CONFIG_PACKAGE_luci-lib-daeuniverse=y'
+          assert_cfg 'CONFIG_PACKAGE_luci-app-dae=y'
+          assert_cfg 'CONFIG_PACKAGE_luci-app-honk=y'
+          assert_cfg 'CONFIG_PACKAGE_luci-app-airoha-npu=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-nft-tproxy=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-nft-socket=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-nf-tproxy=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-nft-queue=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-nfnetlink-queue=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-tun=y'
+          if [ "${{ matrix.subtarget }}" = "an7583" ]; then
+            assert_cfg 'CONFIG_PACKAGE_u-boot-an7583_vsol=y'
+            assert_cfg 'CONFIG_PACKAGE_trusted-firmware-a-an7583-bl2=y'
+            assert_cfg 'CONFIG_PACKAGE_trusted-firmware-a-an7583-bl31=y'
+          fi
+          for dev in ${{ matrix.devices }}; do
+            assert_cfg "CONFIG_TARGET_DEVICE_airoha_${{ matrix.subtarget }}_DEVICE_${dev}=y"
+          done
+
+          echo "=== Verified enabled profiles ==="
+          grep "^CONFIG_TARGET_DEVICE_airoha_${{ matrix.subtarget }}_DEVICE_.*=y$" .config
+          echo "=== Verified key options ==="
+          grep -E '^(CONFIG_LINUX_7_4|CONFIG_BPF_TOOLCHAIN|CONFIG_KERNEL_DEBUG_INFO_BTF|CONFIG_PACKAGE_dae=|CONFIG_PACKAGE_honk=|CONFIG_PACKAGE_luci-app-(dae|honk|airoha-npu)=|CONFIG_PACKAGE_samba4-server=|CONFIG_PACKAGE_tailscale=|CONFIG_PACKAGE_u-boot-|CONFIG_PACKAGE_.*trusted-firmware)' .config || true
+
+      - name: Download source packages
+        run: |
+          make download -j8 || make download -j1 V=s
+          find dl -size -1024c -exec ls -l {} \;
+
+      - name: Compile firmware fleet (Linux 7.4)
+        run: |
+          env -u CI -u GITHUB_ACTIONS make -j$(nproc) || env -u CI -u GITHUB_ACTIONS make -j1 V=s
+          df -h
+
+      - name: Collect firmware images
+        run: |
+          mkdir -p release_out
+          find "bin/targets/airoha/${{ matrix.subtarget }}" -maxdepth 1 -type f \
+            \( -name '*.itb' -o -name '*vsol_v2902a-s*.bin' \) \
+            -exec cp -v {} release_out/ \;
+          ls -lh release_out/
+          test -n "$(ls -A release_out/*.itb 2>/dev/null)"
+          if [ "${{ matrix.subtarget }}" = "an7583" ]; then
+            test -n "$(ls -A release_out/*vsol_v2902a-s*tcboot.bin 2>/dev/null)"
+            test -n "$(ls -A release_out/*vsol_v2902a-s*tclinux.bin 2>/dev/null)"
+            test -n "$(ls -A release_out/*vsol_v2902a-s*squashfs-sysupgrade.bin 2>/dev/null)"
+            test -n "$(ls -A release_out/*vsol_v2902a-s*initramfs-uImage.itb 2>/dev/null)"
+          fi
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: firmware-${{ matrix.artifact }}
+          path: release_out/*
+          retention-days: 30
