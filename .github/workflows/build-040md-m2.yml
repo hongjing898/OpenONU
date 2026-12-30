@@ -21,7 +21,7 @@ jobs:
             devices: >-
               nokia_xg-040g-md-ubi
 
-    steps:      - name: Free disk space on runner
+    steps:/n      - name: Free disk space on runner
         run: |
           df -h
           sudo rm -rf \
