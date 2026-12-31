@@ -1,0 +1,3 @@
+# Optional: URL of your subscription YAML for /usr/sbin/mihomo-sub-update
+# Not shipped with any value. Copy to /etc/mihomo/subscription.url and edit.
+# https://example.invalid/your-subscription

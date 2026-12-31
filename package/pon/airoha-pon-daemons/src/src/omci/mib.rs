@@ -1,3 +1,4 @@
+200
 // SPDX-License-Identifier: GPL-2.0-only
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -1180,18 +1181,23 @@ impl Mib {
             }
         };
 
-        let mut onu_challenges = Vec::new();
+        /*
+         * M2: donor ONT on the same PON port emits 160 bytes (10 rows x 16B) in
+         * ME 332 Attr 5 ("ESC_Generate_Onu_Rdm_Challenge:(size:160)"), independent
+         * of the OLT challenge row count (3). The previous 3-row derivation tied
+         * ONU challenge length to olt_rows.len(), producing 48B instead of 160B.
+         */
+        const ONU_CHALLENGE_ROWS: usize = 10;
+        let mut onu_challenges = Vec::with_capacity(ONU_CHALLENGE_ROWS);
         if self.esc_psk_mode == EnhancedSecurityPskMode::ZeroOem {
-            /* Realtek OEM mib_EnhancedSecCtl.so emits 3 rows (48 bytes) in Attr 5. */
-            onu_challenges.reserve(3);
-            for _ in 0..3 {
+            for _ in 0..ONU_CHALLENGE_ROWS {
                 let mut random = [0u8; 16];
                 security::fill_random(&mut random).map_err(|_| ())?;
                 onu_challenges.push(random);
             }
         } else {
-            onu_challenges.reserve(olt_rows.len());
-            for row in &olt_rows {
+            for index in 0..ONU_CHALLENGE_ROWS {
+                let row = &olt_rows[index % olt_rows.len()];
                 let olt_challenge: [u8; 16] = row[1..17].try_into().map_err(|_| ())?;
                 let mut random = [0u8; 16];
                 security::fill_random(&mut random).map_err(|_| ())?;
@@ -3142,25 +3148,25 @@ mod tests {
         assert_eq!(esc.attributes[&9].value, vec![2]);
         assert_eq!(avcs.len(), 3);
         assert_eq!(avcs[0].attribute_mask, attribute_bit(5).unwrap());
-        assert_eq!(avcs[0].value, 16u32.to_be_bytes());
+        assert_eq!(avcs[0].value, 160u32.to_be_bytes());
         assert_eq!(avcs[1].attribute_mask, attribute_bit(6).unwrap());
         assert_eq!(avcs[1].value, 16u32.to_be_bytes());
         assert_eq!(avcs[2].attribute_mask, attribute_bit(9).unwrap());
         assert_eq!(avcs[2].value, vec![2]);
 
-        /* Verify ONU challenge bytes are non-zero and ONU auth result uses SN||SN PSK. */
-        let onu_chal: [u8; 16] = esc.attributes[&5].table_rows[&vec![1]]
-            .as_slice()
-            .try_into()
-            .unwrap();
-        assert!(onu_chal.iter().all(|&b| b != 0));
+        /* M2: 10 ONU challenge rows (160B), matching donor ONT on the same PON. */
+        assert_eq!(esc.attributes[&5].table_rows.len(), 10);
+        let onu_chals: Vec<[u8; 16]> = (1..=10u8)
+            .map(|i| esc.attributes[&5].table_rows[&vec![i]].as_slice().try_into().unwrap())
+            .collect();
+        assert!(onu_chals.iter().all(|c| c.iter().all(|&b| b != 0)));
         let serial = [0x54, 0x45, 0x53, 0x54, 0x11, 0x22, 0x33, 0x44];
         let psk = security::psk_from_serial(&serial);
         let exp_onu_res = security::authentication_result(
             &psk,
             EnhancedCrypto::AesCmac128,
             &[&olt_chal_row[1..17]],
-            &[onu_chal],
+            &onu_chals,
             &[0; 8],
             true,
         )
@@ -3172,7 +3178,7 @@ mod tests {
             &psk,
             EnhancedCrypto::AesCmac128,
             &[&olt_chal_row[1..17]],
-            &[onu_chal],
+            &onu_chals,
             &serial,
             false,
         )
@@ -3199,14 +3205,14 @@ mod tests {
             &psk,
             EnhancedCrypto::AesCmac128,
             &[&olt_chal_row[1..17]],
-            &[onu_chal],
+            &onu_chals,
         )
         .unwrap();
         let exp_name = security::master_session_key_name(
             &psk,
             EnhancedCrypto::AesCmac128,
             &[&olt_chal_row[1..17]],
-            &[onu_chal],
+            &onu_chals,
         )
         .unwrap();
         assert_eq!(msk, exp_msk);
@@ -3270,17 +3276,17 @@ mod tests {
         assert_eq!(avcs[1].value, 32u32.to_be_bytes());
 
         /* Step 2 using all-zero PSK fallback with 32-byte HMAC-SHA-256 OLT result. */
-        let onu_chal: [u8; 16] = esc.attributes[&5].table_rows[&vec![1]]
-            .as_slice()
-            .try_into()
-            .unwrap();
+        assert_eq!(esc.attributes[&5].table_rows.len(), 10);
+        let onu_chals: Vec<[u8; 16]> = (1..=10u8)
+            .map(|i| esc.attributes[&5].table_rows[&vec![i]].as_slice().try_into().unwrap())
+            .collect();
         let serial = [0x54, 0x45, 0x53, 0x54, 0x11, 0x22, 0x33, 0x44];
         let zero_psk = [0u8; 16];
         let olt_res = security::authentication_result(
             &zero_psk,
             EnhancedCrypto::HmacSha256,
             &[&olt_chal_row[1..17]],
-            &[onu_chal],
+            &onu_chals,
             &serial,
             false,
         )
@@ -3554,7 +3560,7 @@ mod tests {
 
         let esc = &mib.entities[&(CLASS_ENHANCED_SECURITY_CONTROL, 0)];
         assert_eq!(esc.attributes[&4].value, vec![EnhancedCrypto::AesCmac128 as u8]);
-        assert_eq!(esc.attributes[&5].table_rows.len(), 3);
+        assert_eq!(esc.attributes[&5].table_rows.len(), 10);
         assert_eq!(esc.attributes[&6].table_rows[&vec![1]], vec![0u8; 16]);
     }
 
@@ -3588,3 +3594,4 @@ rx_power_8472: 0x006d\n";
         assert_eq!(me350.attributes[&14].value, vec![0x01, 0x04, 0x01, 0x04]);
     }
 }
+
