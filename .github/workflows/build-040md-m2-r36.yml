@@ -39,6 +39,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      - name: Preflight guard (reject stray HTTP status lines in patched sources)
+        run: |
+          for f in package/pon/airoha-pon-daemons/src/src/omci/mib.rs configs/common.config; do
+            if head -n 1 "$f" | grep -qxE '200|404|500'; then
+              echo "::error::$f starts with a stray HTTP status line: $(head -n1 "$f")"
+              exit 1
+            fi
+            if grep -nxE '200' "$f"; then
+              echo "::error::$f contains a stray status line"
+              exit 1
+            fi
+          done
+          echo "preflight guard OK"
+
       - name: Install build dependencies (OpenWrt + Clang/LLVM + BTF)
         run: |
           sudo apt-get update
