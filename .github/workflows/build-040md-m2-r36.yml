@@ -213,8 +213,11 @@ jobs:
             test -n "$(ls -A release_out/*vsol_v2902a-s*initramfs-uImage.itb 2>/dev/null)"
           fi
           # Verify plugin packages were built for the target
-          test -n "$(ls bin/targets/airoha/${{ matrix.subtarget }}/packages/mihomo_*.ipk 2>/dev/null)"
-          test -n "$(ls bin/targets/airoha/${{ matrix.subtarget }}/packages/tailscale_*.ipk 2>/dev/null)"
+          # Verify plugin packages were built (match apk/ipk, any bin/ layout)
+          find bin -type f -name 'mihomo*' | head -5
+          find bin -type f -name 'tailscale*' | head -5
+          find bin -type f -name 'mihomo*' | grep -q .
+          find bin -type f -name 'tailscale*' | grep -q .
 
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v6
