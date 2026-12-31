@@ -53,6 +53,16 @@ jobs:
           done
           echo "preflight guard OK"
 
+      - name: Rust syntax preflight (mib.rs)
+        run: |
+          if command -v rustfmt >/dev/null 2>&1; then
+            rustfmt --edition 2021 --emit stdout --quiet \
+              package/pon/airoha-pon-daemons/src/src/omci/mib.rs >/dev/null
+            echo "rustfmt parse OK"
+          else
+            echo "rustfmt not installed on runner, skipping syntax preflight"
+          fi
+
       - name: Install build dependencies (OpenWrt + Clang/LLVM + BTF)
         run: |
           sudo apt-get update
