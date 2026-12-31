@@ -147,6 +147,10 @@ jobs:
           # Hard assertions before spending build time
           assert_cfg() { grep -q "^$1$" .config || { echo "MISSING CONFIG: $1"; grep "${1%%=*}" .config || true; exit 1; }; }
           assert_cfg 'CONFIG_LINUX_7_4=y'
+          assert_cfg 'CONFIG_DEVEL=y'
+          assert_cfg 'CONFIG_RUST_TOOLCHAINOPTS=y'
+          assert_cfg 'CONFIG_USE_RUST_TOOLCHAIN=y'
+          assert_cfg 'CONFIG_RUST_TOOLCHAIN_PREBUILT=y'
           assert_cfg 'CONFIG_TARGET_MULTI_PROFILE=y'
           assert_cfg 'CONFIG_TARGET_PER_DEVICE_ROOTFS=y'
           assert_cfg 'CONFIG_PACKAGE_luci-app-airoha-npu=y'
