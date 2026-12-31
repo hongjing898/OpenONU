@@ -98,7 +98,13 @@ jobs:
             cat configs/common.config
           } > .config
 
-          make defconfig
+          if ! make defconfig > /tmp/dc.log 2>&1; then
+            tail -n 15 /tmp/dc.log | while IFS= read -r ln; do echo "::error::DEFCONFIG_FAIL ${ln}"; done
+            echo "::error::B64 $(tail -c 1800 /tmp/dc.log | base64 -w0)"
+            cat /tmp/dc.log >> /tmp/step6.log
+            exit 2
+          fi
+          cat /tmp/dc.log >> /tmp/step6.log
           if [ "${{ matrix.subtarget }}" = "an7581" ]; then
             # Disable u-boot-* & TFA packages on AN7581 while keeping uboot-envtools intact
             sed -i -E 's/^(CONFIG_PACKAGE_(u-boot-|uboot-airoha|arm-trusted-firmware|trusted-firmware-a)[^=]*)=.*/# \1 is not set/' .config
@@ -106,7 +112,13 @@ jobs:
             # Keep u-boot-an7583_vsol + TFA bl2/bl31 for VSOL V2902A-S; skip Nokia/RFB U-Boot
             sed -i -E 's/^(CONFIG_PACKAGE_u-boot-an7583_(nokia_xg-040g-mf|rfb))=.*/# \1 is not set/' .config
           fi
-          make defconfig
+          if ! make defconfig > /tmp/dc.log 2>&1; then
+            tail -n 15 /tmp/dc.log | while IFS= read -r ln; do echo "::error::DEFCONFIG_FAIL ${ln}"; done
+            echo "::error::B64 $(tail -c 1800 /tmp/dc.log | base64 -w0)"
+            cat /tmp/dc.log >> /tmp/step6.log
+            exit 2
+          fi
+          cat /tmp/dc.log >> /tmp/step6.log
 
           # Hard assertions before spending build time
           assert_cfg() { grep -q "^$1$" .config || { echo "MISSING CONFIG: $1"; grep "${1%%=*}" .config || true; exit 1; }; }
