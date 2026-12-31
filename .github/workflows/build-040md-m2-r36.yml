@@ -64,6 +64,8 @@ jobs:
 
       - name: Configure multi-profile target (Linux 7.4)
         run: |
+          exec > >(tee -a /tmp/step6.log) 2>&1
+          echo "STEP6-START $(date -u)"
           if [ "${{ matrix.subtarget }}" = "an7581" ]; then
             # Skip U-Boot ARTIFACTS on AN7581 UBI .itb builds
             sed -i '/^[[:space:]]*ARTIFACT\//d; /^[[:space:]]*ARTIFACTS[[:space:]]*:=/d' \
@@ -144,6 +146,15 @@ jobs:
           grep "^CONFIG_TARGET_DEVICE_airoha_${{ matrix.subtarget }}_DEVICE_.*=y$" .config
           echo "=== Verified key options ==="
           grep -E '^(CONFIG_LINUX_7_4|CONFIG_BPF_TOOLCHAIN|CONFIG_KERNEL_DEBUG_INFO_BTF|CONFIG_PACKAGE_dae=|CONFIG_PACKAGE_honk=|CONFIG_PACKAGE_luci-app-(dae|honk|airoha-npu)=|CONFIG_PACKAGE_samba4-server=|CONFIG_PACKAGE_tailscale=|CONFIG_PACKAGE_u-boot-|CONFIG_PACKAGE_.*trusted-firmware)' .config || true
+
+      - name: Upload config debug logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: cfg-debug
+          path: |
+            /tmp/step6.log
+            .config
 
       - name: Download source packages
         run: |
