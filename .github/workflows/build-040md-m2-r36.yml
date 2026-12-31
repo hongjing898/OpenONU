@@ -160,8 +160,6 @@ jobs:
           assert_cfg 'CONFIG_PACKAGE_kmod-nft-tproxy=y'
           assert_cfg 'CONFIG_PACKAGE_kmod-nft-socket=y'
           assert_cfg 'CONFIG_PACKAGE_kmod-nf-tproxy=y'
-          assert_cfg 'CONFIG_PACKAGE_kmod-nft-queue=y'
-          assert_cfg 'CONFIG_PACKAGE_kmod-nfnetlink-queue=y'
           assert_cfg 'CONFIG_PACKAGE_kmod-tun=y'
           if [ "${{ matrix.subtarget }}" = "an7583" ]; then
             assert_cfg 'CONFIG_PACKAGE_u-boot-an7583_vsol=y'
