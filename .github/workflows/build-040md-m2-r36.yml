@@ -155,7 +155,7 @@ jobs:
           assert_cfg 'CONFIG_TARGET_PER_DEVICE_ROOTFS=y'
           assert_cfg 'CONFIG_PACKAGE_luci-app-airoha-npu=y'
           assert_cfg 'CONFIG_PACKAGE_mihomo=y'
-          for gone in dae honk luci-app-dae luci-app-honk luci-app-iptv omcproxy; do
+          for gone in dae honk luci-app-dae luci-app-honk luci-app-iptv omcproxy ttyd luci-app-ttyd luci-i18n-ttyd-zh-cn v2ray-geoip v2ray-geosite kmod-wireguard wireguard-tools luci-proto-wireguard qrencode samba4-server samba4-libs luci-app-samba4 luci-i18n-samba4-zh-cn wsdd2 avahi-dbus-daemon dbus hd-idle luci-app-hd-idle luci-i18n-hd-idle-zh-cn kmod-mtd-rw ubi-utils nand-utils i2c-tools ethtool iperf3 htop nano tcpdump-mini; do
             if grep -q "^CONFIG_PACKAGE_${gone}=y$" .config; then
               echo "::error::removed package still enabled: ${gone}"; exit 1
             fi
@@ -165,6 +165,18 @@ jobs:
           assert_cfg 'CONFIG_PACKAGE_kmod-nft-socket=y'
           assert_cfg 'CONFIG_PACKAGE_kmod-nf-tproxy=y'
           assert_cfg 'CONFIG_PACKAGE_kmod-tun=y'
+          # Plan A slim: keep USB storage + UPnP + SQM + Tailscale + mihomo
+          assert_cfg 'CONFIG_PACKAGE_luci-app-upnp=y'
+          assert_cfg 'CONFIG_PACKAGE_luci-app-sqm=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-usb3=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-usb-storage=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-usb-storage-uas=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-fs-ntfs3=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-fs-exfat=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-fs-vfat=y'
+          assert_cfg 'CONFIG_PACKAGE_kmod-fs-ext4=y'
+          assert_cfg 'CONFIG_PACKAGE_block-mount=y'
+          assert_cfg 'CONFIG_PACKAGE_e2fsprogs=y'
           if [ "${{ matrix.subtarget }}" = "an7583" ]; then
             assert_cfg 'CONFIG_PACKAGE_u-boot-an7583_vsol=y'
             assert_cfg 'CONFIG_PACKAGE_trusted-firmware-a-an7583-bl2=y'
@@ -177,7 +189,7 @@ jobs:
           echo "=== Verified enabled profiles ==="
           grep "^CONFIG_TARGET_DEVICE_airoha_${{ matrix.subtarget }}_DEVICE_.*=y$" .config
           echo "=== Verified key options ==="
-          grep -E '^(CONFIG_LINUX_7_4|CONFIG_BPF_TOOLCHAIN|CONFIG_KERNEL_DEBUG_INFO_BTF|CONFIG_PACKAGE_dae=|CONFIG_PACKAGE_honk=|CONFIG_PACKAGE_luci-app-(dae|honk|airoha-npu)=|CONFIG_PACKAGE_samba4-server=|CONFIG_PACKAGE_tailscale=|CONFIG_PACKAGE_u-boot-|CONFIG_PACKAGE_.*trusted-firmware)' .config || true
+          grep -E '^(CONFIG_LINUX_7_4|CONFIG_BPF_TOOLCHAIN|CONFIG_KERNEL_DEBUG_INFO_BTF|CONFIG_PACKAGE_(mihomo|tailscale|luci-app-upnp|luci-app-sqm|luci-app-airoha-npu|luci-app-samba4|ttyd|v2ray-geoip|samba4-server|luci-app-ttyd)=|CONFIG_PACKAGE_kmod-usb-(3|storage)|CONFIG_PACKAGE_u-boot-|CONFIG_PACKAGE_.*trusted-firmware)' .config || true
 
       - name: Upload config debug logs
         if: failure()
